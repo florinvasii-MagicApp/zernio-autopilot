@@ -34,6 +34,13 @@ def zernio_post(body):
     return r.json()
 
 
+def zernio_delete(pid):
+    r = requests.delete(API + "/posts/" + pid,
+                        headers={"Authorization": "Bearer " + KEY}, timeout=60)
+    if not r.ok and r.status_code != 404:
+        sys.exit(f"EROARE Zernio la ștergerea {pid} {r.status_code}:\n{r.text[:800]}")
+
+
 def main():
     if not KEY:
         sys.exit("EROARE: lipsește secretul ZERNIO_API_KEY")
@@ -44,6 +51,15 @@ def main():
     schimbat = False
 
     for c in coada["carusele"]:
+        # "de_inlocuit": șterge postările vechi din Zernio, apoi programează din nou
+        if c.get("status") == "de_inlocuit":
+            for z in c.get("zernio") or []:
+                if z.get("zernio_post_id"):
+                    zernio_delete(z["zernio_post_id"])
+                    print("Șters din Zernio:", c["slug"], z["cont"], z["zernio_post_id"])
+            c.pop("zernio", None)
+            c["status"] = "de_programat"
+            schimbat = True
         if c.get("status") != "de_programat":
             continue
         cand = datetime.fromisoformat(c["schedule_time"]).replace(tzinfo=tz)
@@ -56,7 +72,8 @@ def main():
 
         base = (f"https://raw.githubusercontent.com/{cfg['github_user']}/"
                 f"{cfg['github_repo']}/{BRANCH}/carusele/{c['slug']}")
-        urls = [f"{base}/{i:02d}.jpg" for i in range(1, int(c["slides"]) + 1)]
+        v = f"?v={c['v']}" if c.get("v") else ""
+        urls = [f"{base}/{i:02d}.jpg{v}" for i in range(1, int(c["slides"]) + 1)]
         for u in urls:
             chk = requests.head(u, timeout=30, allow_redirects=True)
             if chk.status_code != 200:
